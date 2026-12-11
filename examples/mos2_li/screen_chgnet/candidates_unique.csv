@@ -1,0 +1,4 @@
+rank,site_id,energy_ev,rel_energy_ev,max_force_ev_a,steps,converged,wall_time_s,is_unique,duplicate_of
+1,site_002,-207.099258,0.000000,0.01871,36,True,0.634,True,
+2,site_014,-206.961411,0.137848,0.01501,41,True,0.690,True,
+3,site_003,-206.702667,0.396591,0.01794,22,True,0.384,True,

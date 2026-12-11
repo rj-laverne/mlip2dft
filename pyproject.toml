@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mlip2dft"
+version = "0.1.0"
+description = "CLI workflow bridging foundation MLIPs with automated first-principles DFT screening"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "ase>=3.22",
+    "numpy>=1.24",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+chgnet = ["chgnet>=0.3"]
+mace = ["mace-torch>=0.3"]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+mlip2dft = "mlip2dft.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = [
+    "ignore:Setting the shape on a NumPy array:DeprecationWarning:ase",
+]

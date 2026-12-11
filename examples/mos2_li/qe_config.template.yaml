@@ -1,0 +1,20 @@
+# Portable Quantum ESPRESSO configuration template.
+# Copy to qe_config.yaml and update pseudo_dir / qe_cmd for your machine or HPC cluster.
+calculation: scf
+pseudo_dir: /path/to/paw_pbe_pseudopotentials
+pseudopotentials:
+  Mo: Mo.pbe-spn-kjpaw_psl.0.2.UPF
+  S: S.pbe-n-kjpaw_psl.1.0.0.UPF
+  Li: Li.pbe-s-kjpaw_psl.1.0.0.UPF
+
+ecutwfc: 45.0
+ecutrho: 360.0
+kpts: [2, 2, 1]
+occupations: smearing
+smearing: mv
+degauss: 0.01
+conv_thr: 1.0e-6
+mixing_beta: 0.3
+diago_david_ndim: 2
+disk_io: low
+qe_cmd: "pw.x"

@@ -1,0 +1,25 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+
+# Quantum ESPRESSO scratch
+outdir/
+tmp/
+*.wfc*
+*.save/
+*.mix*
+*.hub*
+*.igk*
+*.xml
+CRASH
+
+# Large trajectories
+*.traj
+*.xtc
+*.trr
+*.chk
+examples/**/qe_config.yaml
