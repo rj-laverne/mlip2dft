@@ -5,6 +5,7 @@ type: software
 authors:
   - given-names: "Ryan John"
     family-names: "Laverne"
+    email: "ryanlaverne123@gmail.com"
     orcid: "https://orcid.org/0009-0006-6012-2482"
 version: "0.2.0"
 date-released: "2026-12-12"
