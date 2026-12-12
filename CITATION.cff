@@ -3,7 +3,7 @@ title: "mlip2dft: Automated MLIP-to-DFT Adsorption Screening and Benchmarking CL
 message: "If you use mlip2dft in academic work, please cite this software along with the underlying MLIP, ASE, DFT, and pseudopotential references."
 type: software
 authors:
-  - given-names: "Ryan J."
+  - given-names: "Ryan John"
     family-names: "Laverne"
     orcid: "https://orcid.org/0009-0006-6012-2482"
 version: "0.2.0"
