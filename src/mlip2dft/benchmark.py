@@ -92,7 +92,7 @@ def _generate_plot(
     summary: dict[str, Any],
     out_png: Path,
 ) -> bool:
-    """Generate a 3-panel CHGNet vs. DFT benchmark figure (300 DPI)."""
+    """Generate a publication-grade 3-panel CHGNet vs. DFT benchmark figure (300 DPI)."""
     try:
         import matplotlib
 
@@ -101,71 +101,212 @@ def _generate_plot(
     except ImportError:
         return False
 
-    fig, axes = plt.subplots(1, 3, figsize=(13.5, 4.2), dpi=300)
+    with plt.rc_context({"font.size": 9.5}):
+        fig, axes = plt.subplots(1, 3, figsize=(14.2, 4.4), dpi=300)
 
-    # Panel 1: Relative energies (Delta E)
-    ax = axes[0]
-    labels = [r["site_id"] for r in rows]
-    x = np.arange(len(labels))
-    width = 0.36
-    ax.bar(x - width / 2, [r["mlip_rel_ev"] for r in rows], width, label="CHGNet", color="#2b6cb0")
-    ax.bar(x + width / 2, [r["dft_rel_ev"] for r in rows], width, label="DFT (QE)", color="#dd6b20")
-    ax.set_xticks(x)
-    ax.set_xticklabels(labels, rotation=20, ha="right")
-    ax.set_ylabel(r"Relative Energy $\Delta E$ (eV)")
-    ax.set_title(f"Site Ranking (MAE = {summary['delta_e_mae_mev']:.1f} meV)")
-    ax.legend(frameon=False)
-    ax.grid(axis="y", linestyle="--", alpha=0.35)
+        # Panel 1: Site Ranking (paired marker + residual stem plot; keeps 0.00 eV ground state visible)
+        ax = axes[0]
+        labels = [r["site_id"] for r in rows]
+        x = np.arange(len(labels))
+        mlip_y = np.array([r["mlip_rel_ev"] for r in rows], dtype=float)
+        dft_y = np.array([r["dft_rel_ev"] for r in rows], dtype=float)
+        y_max = float(max(mlip_y.max(), dft_y.max(), 0.05))
 
-    # Panel 2: Atomic force component parity
-    ax = axes[1]
-    if all_mlip_f.size > 0 and all_dft_f.size > 0:
-        f_min = float(min(all_mlip_f.min(), all_dft_f.min()))
-        f_max = float(max(all_mlip_f.max(), all_dft_f.max()))
-        pad = max(0.05 * (f_max - f_min), 0.05)
-        lims = [f_min - pad, f_max + pad]
-        ax.plot(lims, lims, "--", color="gray", linewidth=1.2, label="y = x")
-        ax.scatter(all_dft_f, all_mlip_f, s=18, alpha=0.7, color="#2f855a", edgecolors="none")
-        ax.set_xlim(lims)
-        ax.set_ylim(lims)
-        ax.text(
-            0.05,
-            0.92,
-            f"MAE:  {summary['force_mae_ev_a']:.3f} eV/Å\nRMSE: {summary['force_rmse_ev_a']:.3f} eV/Å",
-            transform=ax.transAxes,
-            va="top",
-            fontsize=8.5,
-            bbox={"boxstyle": "round,pad=0.3", "facecolor": "white", "alpha": 0.85},
+        ax.axhline(0.0, color="#718096", linestyle=":", linewidth=1.1, zorder=1)
+        for xi, ym, yd in zip(x, mlip_y, dft_y):
+            ax.plot([xi, xi], [ym, yd], color="#a0aec0", linewidth=2.0, zorder=2)
+
+        ax.scatter(
+            x,
+            dft_y,
+            s=105,
+            marker="D",
+            color="#dd6b20",
+            edgecolor="white",
+            linewidth=0.8,
+            label="DFT (QE)",
+            zorder=4,
         )
-    ax.set_xlabel(r"DFT Force Component (eV/Å)")
-    ax.set_ylabel(r"CHGNet Force Component (eV/Å)")
-    ax.set_title("Force Parity on MLIP Geometries")
-    ax.grid(linestyle="--", alpha=0.35)
+        ax.scatter(
+            x,
+            mlip_y,
+            s=58,
+            marker="o",
+            color="#2b6cb0",
+            edgecolor="white",
+            linewidth=0.8,
+            label="CHGNet",
+            zorder=5,
+        )
 
-    # Panel 3: Wall-clock timing (log scale)
-    ax = axes[2]
-    mlip_times = [r["mlip_wall_time_s"] for r in rows]
-    dft_times = [r["dft_wall_time_s"] for r in rows]
-    mlip_label = summary.get("mlip_device_label", "CHGNet (CUDA GPU)")
-    if all(t is not None and t > 0 for t in dft_times):
-        ax.bar(x - width / 2, mlip_times, width, label=mlip_label, color="#2b6cb0")
-        ax.bar(x + width / 2, dft_times, width, label="DFT (QE)", color="#dd6b20")
-        ax.set_yscale("log")
+        for xi, r, ym, yd in zip(x, rows, mlip_y, dft_y):
+            top_y = max(ym, yd)
+            if abs(ym) < 1e-6 and abs(yd) < 1e-6:
+                ax.annotate(
+                    "GS\n(0 meV)",
+                    xy=(xi, 0.0),
+                    xytext=(0, 12),
+                    textcoords="offset points",
+                    ha="center",
+                    va="bottom",
+                    fontsize=7.8,
+                    fontweight="bold",
+                    color="#2d3748",
+                    bbox={
+                        "boxstyle": "round,pad=0.22",
+                        "facecolor": "#edf2f7",
+                        "edgecolor": "#cbd5e0",
+                        "lw": 0.8,
+                    },
+                )
+            else:
+                err = r["rel_err_mev"]
+                ax.annotate(
+                    f"{err:+.1f} meV",
+                    xy=(xi, top_y),
+                    xytext=(0, 8),
+                    textcoords="offset points",
+                    ha="center",
+                    va="bottom",
+                    fontsize=7.6,
+                    color="#4a5568",
+                )
+
         ax.set_xticks(x)
-        ax.set_xticklabels(labels, rotation=20, ha="right")
-        ax.set_ylabel("Wall-Clock Time (s, log scale)")
-        speedup = summary.get("speedup_per_site")
-        title_s = f"Speedup ({speedup:.0f}x faster)" if speedup else "Wall-Clock Time"
-        ax.set_title(title_s)
-        ax.legend(frameon=False)
-        ax.grid(axis="y", linestyle="--", alpha=0.35)
-    else:
-        ax.text(0.5, 0.5, "DFT wall times\nnot available", ha="center", va="center")
-        ax.set_axis_off()
+        ax.set_xticklabels(labels, rotation=18, ha="right")
+        ax.set_xlim(-0.55, len(labels) - 0.45)
+        ax.set_ylim(-0.12 * y_max, 1.25 * y_max)
+        ax.set_ylabel(r"Relative Energy $\Delta E = E - E_{\min}$ (eV)")
+        ax.set_title(f"Site Ranking (MAE = {summary['delta_e_mae_mev']:.1f} meV)", fontweight="bold")
+        ax.legend(frameon=False, loc="upper left")
+        ax.grid(axis="y", linestyle="--", alpha=0.3)
+        ax.spines["top"].set_visible(False)
+        ax.spines["right"].set_visible(False)
 
-    fig.tight_layout()
-    fig.savefig(out_png, dpi=300)
-    plt.close(fig)
+        # Panel 2: Atomic force parity on CHGNet-relaxed geometries
+        ax = axes[1]
+        if all_mlip_f.size > 0 and all_dft_f.size > 0:
+            f_min = float(min(all_mlip_f.min(), all_dft_f.min()))
+            f_max = float(max(all_mlip_f.max(), all_dft_f.max()))
+            pad = max(0.08 * (f_max - f_min), 0.06)
+            lims = [f_min - pad, f_max + pad]
+            ax.axhspan(
+                -0.05,
+                0.05,
+                color="#bee3f8",
+                alpha=0.45,
+                zorder=0,
+                label=r"$|F_{\mathrm{CHGNet}}| \leq 0.05$ eV/Å",
+            )
+            ax.axhline(0.0, color="#cbd5e0", linewidth=0.8, zorder=1)
+            ax.axvline(0.0, color="#cbd5e0", linewidth=0.8, zorder=1)
+            ax.plot(lims, lims, "--", color="#718096", linewidth=1.2, zorder=2, label="y = x")
+            ax.scatter(
+                all_dft_f,
+                all_mlip_f,
+                s=22,
+                alpha=0.75,
+                color="#2f855a",
+                edgecolors="white",
+                linewidth=0.3,
+                zorder=3,
+            )
+            ax.set_xlim(lims)
+            ax.set_ylim(lims)
+            ax.text(
+                0.05,
+                0.94,
+                f"MAE:  {summary['force_mae_ev_a']:.3f} eV/Å\nRMSE: {summary['force_rmse_ev_a']:.3f} eV/Å",
+                transform=ax.transAxes,
+                va="top",
+                fontsize=8.3,
+                bbox={
+                    "boxstyle": "round,pad=0.32",
+                    "facecolor": "white",
+                    "edgecolor": "#cbd5e0",
+                    "alpha": 0.92,
+                },
+            )
+            ax.legend(frameon=False, loc="lower right", fontsize=7.8)
+        ax.set_xlabel("DFT Residual Force Component (eV/Å)")
+        ax.set_ylabel("CHGNet Force Component (eV/Å)")
+        ax.set_title("Force Parity on MLIP Geometries", fontweight="bold")
+        ax.grid(linestyle="--", alpha=0.3)
+        ax.spines["top"].set_visible(False)
+        ax.spines["right"].set_visible(False)
+
+        # Panel 3: Wall-clock timing (log scale)
+        ax = axes[2]
+        width = 0.36
+        mlip_times = [r["mlip_wall_time_s"] for r in rows]
+        dft_times = [r["dft_wall_time_s"] for r in rows]
+        mlip_label = summary.get("mlip_device_label", "CHGNet (CUDA GPU)")
+        if all(t is not None and t > 0 for t in dft_times):
+            bars_m = ax.bar(
+                x - width / 2,
+                mlip_times,
+                width,
+                label=mlip_label,
+                color="#2b6cb0",
+                edgecolor="white",
+                linewidth=0.5,
+            )
+            bars_d = ax.bar(
+                x + width / 2,
+                dft_times,
+                width,
+                label="DFT (QE)",
+                color="#dd6b20",
+                edgecolor="white",
+                linewidth=0.5,
+            )
+            ax.set_yscale("log")
+            y_lo = min(min(mlip_times), min(dft_times)) * 0.45
+            y_hi = max(max(mlip_times), max(dft_times)) * 5.5
+            ax.set_ylim(y_lo, y_hi)
+
+            for b in bars_m:
+                h = b.get_height()
+                ax.annotate(
+                    f"{h:.2f}s",
+                    xy=(b.get_x() + b.get_width() / 2, h),
+                    xytext=(0, 3),
+                    textcoords="offset points",
+                    ha="center",
+                    va="bottom",
+                    fontsize=7.2,
+                    color="#2b6cb0",
+                )
+            for b in bars_d:
+                h = b.get_height()
+                ax.annotate(
+                    f"{h:.0f}s",
+                    xy=(b.get_x() + b.get_width() / 2, h),
+                    xytext=(0, 3),
+                    textcoords="offset points",
+                    ha="center",
+                    va="bottom",
+                    fontsize=7.2,
+                    color="#c05621",
+                )
+
+            ax.set_xticks(x)
+            ax.set_xticklabels(labels, rotation=18, ha="right")
+            ax.set_ylabel("Wall-Clock Time (s, log scale)")
+            speedup = summary.get("speedup_per_site")
+            title_s = f"Speedup ({speedup:.0f}x faster)" if speedup else "Wall-Clock Time"
+            ax.set_title(title_s, fontweight="bold")
+            ax.legend(frameon=False, loc="upper right", fontsize=8.0)
+            ax.grid(axis="y", linestyle="--", alpha=0.3)
+            ax.spines["top"].set_visible(False)
+            ax.spines["right"].set_visible(False)
+        else:
+            ax.text(0.5, 0.5, "DFT wall times\nnot available", ha="center", va="center")
+            ax.set_axis_off()
+
+        fig.tight_layout(w_pad=2.2)
+        fig.savefig(out_png, dpi=300, bbox_inches="tight")
+        plt.close(fig)
     return True
 
 
