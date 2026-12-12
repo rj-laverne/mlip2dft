@@ -9,6 +9,8 @@ authors:
 version: "0.2.0"
 date-released: "2026-12-12"
 license: MIT
+repository-code: "https://github.com/rj-laverne/mlip2dft"
+url: "https://github.com/rj-laverne/mlip2dft"
 keywords:
   - machine learning interatomic potentials
   - density functional theory

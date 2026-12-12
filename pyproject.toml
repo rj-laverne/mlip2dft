@@ -30,3 +30,8 @@ testpaths = ["tests"]
 filterwarnings = [
     "ignore:Setting the shape on a NumPy array:DeprecationWarning:ase",
 ]
+
+[project.urls]
+Homepage = "https://github.com/rj-laverne/mlip2dft"
+Repository = "https://github.com/rj-laverne/mlip2dft"
+Issues = "https://github.com/rj-laverne/mlip2dft/issues"
