@@ -1,0 +1,2 @@
+mlip_rank,site_id,mlip_energy_ev,dft_energy_ev,mlip_rel_ev,dft_rel_ev,rel_err_mev,force_mae_ev_a,force_rmse_ev_a,rmsd_a,mlip_wall_time_s,dft_wall_time_s
+4,site_003,-120.856079,-45691.02469650994,0.0,0.0,0.0,0.06022437375659929,0.11231378266857037,2.3704399685610186e-05,0.435,176.855

@@ -1,0 +1,20 @@
+# Portable Quantum ESPRESSO USPP-PBE configuration template for Cu(111) + CO.
+# Copy to qe_config.yaml and update pseudo_dir / qe_cmd for your machine or HPC cluster.
+calculation: scf
+pseudo_dir: /path/to/uspp_pbe_pseudopotentials
+pseudopotentials:
+  Cu: Cu.pbe-dn-rrkjus_psl.1.0.0.UPF
+  C: C.pbe-n-rrkjus_psl.1.0.0.UPF
+  O: O.pbe-n-rrkjus_psl.1.0.0.UPF
+
+ecutwfc: 40.0
+ecutrho: 280.0
+kpts: [2, 2, 1]
+occupations: smearing
+smearing: mv
+degauss: 0.02
+conv_thr: 1.0e-6
+mixing_beta: 0.2
+diago_david_ndim: 2
+disk_io: low
+qe_cmd: "pw.x"
