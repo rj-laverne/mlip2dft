@@ -4,13 +4,19 @@ from __future__ import annotations
 
 import csv
 import os
+import re
+import shlex
 import stat
+import warnings
 from pathlib import Path
 from typing import Any
 
 import yaml
 from ase import Atoms
 from ase.io import read, write
+
+_SAFE_JOB_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+_UNSAFE_SHELL_CHARS = re.compile(r"[;&|`$><\n\r]")
 
 
 def load_dft_config(config_path: str | Path) -> dict[str, Any]:
@@ -28,14 +34,43 @@ def load_dft_config(config_path: str | Path) -> dict[str, Any]:
     return cfg
 
 
-def validate_pseudopotentials(atoms: Atoms, pseudopotentials: dict[str, str]) -> None:
-    """Ensure every chemical species in the structure has a configured pseudopotential."""
+def validate_pseudopotentials(
+    atoms: Atoms,
+    pseudopotentials: dict[str, str],
+    *,
+    pseudo_dir: str | Path | None = None,
+    check_files: bool = True,
+    strict_files: bool = False,
+) -> list[str]:
+    """Ensure every species has a configured UPF and verify local UPF readability."""
     elements = sorted(set(atoms.get_chemical_symbols()))
     missing = [el for el in elements if el not in pseudopotentials]
     if missing:
         raise ValueError(
             f"Missing pseudopotential entries in config for elements: {', '.join(missing)}"
         )
+
+    notes: list[str] = []
+    if pseudo_dir is not None and check_files:
+        pdir = Path(str(pseudo_dir)).expanduser()
+        if pdir.is_dir():
+            for el in elements:
+                upf_path = pdir / str(pseudopotentials[el])
+                if not upf_path.is_file() or not os.access(upf_path, os.R_OK):
+                    raise FileNotFoundError(
+                        f"Pseudopotential file for element '{el}' not found or unreadable: {upf_path}"
+                    )
+        else:
+            msg = (
+                f"Configured pseudo_dir '{pdir}' does not exist locally; "
+                "skipping on-disk .UPF verification (pass --strict-upf to enforce)."
+            )
+            if strict_files:
+                raise FileNotFoundError(msg)
+            notes.append(msg)
+            warnings.warn(msg, UserWarning, stacklevel=2)
+
+    return notes
 
 
 def build_qe_input_data(cfg: dict[str, Any], prefix: str) -> dict[str, dict[str, Any]]:
@@ -88,17 +123,39 @@ def build_qe_input_data(cfg: dict[str, Any], prefix: str) -> dict[str, dict[str,
     return input_data
 
 
+def _validate_shell_inputs(job_dirs: list[str], default_cmd: str) -> str:
+    """Validate job directory names and qe_cmd before generating a Bash runner."""
+    for name in job_dirs:
+        if not _SAFE_JOB_RE.fullmatch(name):
+            raise ValueError(f"Unsafe job directory identifier: '{name}'")
+
+    cmd = default_cmd.strip()
+    if not cmd or _UNSAFE_SHELL_CHARS.search(cmd):
+        raise ValueError(
+            f"Unsafe or empty qe_cmd '{default_cmd}'. "
+            "Avoid shell control characters (;, &, |, `, $, >, <)."
+        )
+    tokens = shlex.split(cmd)
+    if not tokens:
+        raise ValueError("qe_cmd must contain at least an executable name.")
+    return " ".join(tokens)
+
+
 def _write_runner_script(out_dir: Path, job_dirs: list[str], default_cmd: str) -> Path:
-    """Write a portable Bash script that runs all QE jobs, times them, and cleans outdir."""
+    """Write a safe, portable Bash script that runs QE jobs, verifies completion, and cleans outdir."""
+    clean_cmd = _validate_shell_inputs(job_dirs, default_cmd)
     script_path = out_dir / "run_all.sh"
-    dirs_str = " ".join(f'"{d}"' for d in job_dirs)
+    dirs_str = " ".join(shlex.quote(d) for d in job_dirs)
+    quoted_default_cmd = shlex.quote(clean_cmd)
 
     script_body = f"""#!/usr/bin/env bash
 set -euo pipefail
 
 # Override command for MPI or HPC clusters, e.g.:
 #   QE_CMD="mpirun -np 4 pw.x" ./run_all.sh
-QE_CMD="${{QE_CMD:-{default_cmd}}}"
+DEFAULT_QE_CMD={quoted_default_cmd}
+QE_CMD="${{QE_CMD:-$DEFAULT_QE_CMD}}"
+read -r -a QE_ARR <<< "$QE_CMD"
 JOBS=({dirs_str})
 
 for job in "${{JOBS[@]}}"; do
@@ -109,8 +166,12 @@ for job in "${{JOBS[@]}}"; do
         cd "$job"
         mkdir -p outdir
         t_start=$(python3 -c "import time; print(f'{{time.perf_counter():.6f}}')")
-        $QE_CMD -in pw.in > pw.out 2>&1
+        "${{QE_ARR[@]}}" -in pw.in > pw.out 2>&1
         t_end=$(python3 -c "import time; print(f'{{time.perf_counter():.6f}}')")
+        if ! grep -q "JOB DONE\\." pw.out; then
+            echo "[mlip2dft] ERROR: Quantum ESPRESSO did not reach 'JOB DONE.' in $job/pw.out" >&2
+            exit 1
+        fi
         python3 - "$job" "$t_start" "$t_end" <<'PY'
 import json, sys
 job, t0, t1 = sys.argv[1], float(sys.argv[2]), float(sys.argv[3])
@@ -137,8 +198,10 @@ def export_qe_inputs(
     output_dir: str | Path,
     top_n: int = 5,
     include_invalid: bool = False,
+    include_unconverged: bool = False,
+    strict_upf: bool = False,
 ) -> list[Path]:
-    """Export top-N valid unique MLIP structures to Quantum ESPRESSO input directories."""
+    """Export top-N converged, physically valid unique structures to Quantum ESPRESSO."""
     screen_path = Path(screen_dir)
     unique_csv = screen_path / "candidates_unique.csv"
     struct_dir = screen_path / "structures"
@@ -148,6 +211,7 @@ def export_qe_inputs(
 
     cfg = load_dft_config(config_path)
     pseudos: dict[str, str] = cfg["pseudopotentials"]
+    pseudo_dir = cfg.get("pseudo_dir")
     kpts = tuple(int(k) for k in cfg.get("kpts", [3, 3, 1]))
     default_cmd = str(cfg.get("qe_cmd", "pw.x"))
 
@@ -157,27 +221,40 @@ def export_qe_inputs(
     if not rows:
         raise ValueError(f"No unique candidates found in {unique_csv}.")
 
-    if include_invalid:
-        eligible = rows
-    else:
-        eligible = [
-            r for r in rows
-            if r.get("sanity_valid", "True").strip().lower() != "false"
-        ]
+    eligible: list[dict[str, str]] = []
+    for r in rows:
+        is_valid = r.get("sanity_valid", "True").strip().lower() != "false"
+        is_converged = r.get("converged", "True").strip().lower() != "false"
+        if (include_invalid or is_valid) and (include_unconverged or is_converged):
+            eligible.append(r)
 
     if not eligible:
         raise ValueError(
-            f"No physically valid unique candidates found in {unique_csv}. "
-            "Pass --include-invalid to export flagged structures anyway."
+            f"No eligible (converged and physically valid) unique candidates found in {unique_csv}. "
+            "Pass --include-unconverged and/or --include-invalid to override."
         )
 
     selected = eligible[:top_n]
+
+    unconverged_selected = [
+        r["site_id"]
+        for r in selected
+        if r.get("converged", "True").strip().lower() == "false"
+    ]
+    if unconverged_selected:
+        warnings.warn(
+            f"Exporting unconverged MLIP candidate(s): {', '.join(unconverged_selected)}. "
+            "Interpret single-point SCF energies and forces with caution.",
+            UserWarning,
+            stacklevel=2,
+        )
 
     out_path = Path(output_dir)
     out_path.mkdir(parents=True, exist_ok=True)
 
     written_inputs: list[Path] = []
     job_dirs: list[str] = []
+    checked_pseudo_dir_once = False
 
     for row in selected:
         rank = int(row["rank"])
@@ -189,7 +266,14 @@ def export_qe_inputs(
             raise FileNotFoundError(f"Missing structure file: {extxyz_path}")
 
         atoms = read(extxyz_path)
-        validate_pseudopotentials(atoms, pseudos)
+        validate_pseudopotentials(
+            atoms,
+            pseudos,
+            pseudo_dir=pseudo_dir if not checked_pseudo_dir_once else None,
+            check_files=True,
+            strict_files=strict_upf,
+        )
+        checked_pseudo_dir_once = True
 
         job_dir = out_path / job_name
         job_dir.mkdir(parents=True, exist_ok=True)

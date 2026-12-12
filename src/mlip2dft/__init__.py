@@ -1,3 +1,3 @@
-"""mlip2dft: Bridge foundation MLIPs with automated DFT site screening."""
+"""mlip2dft: Bridge CHGNet (CUDA GPU) with automated Quantum ESPRESSO DFT screening."""
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"

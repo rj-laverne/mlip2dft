@@ -41,7 +41,7 @@ def _make_mock_site(
 
     job_dir = dft_dir / job_name
     job_dir.mkdir(parents=True, exist_ok=True)
-    (job_dir / "pw.out").write_text("PWSCF : 1.0s CPU 10.0s WALL\n", encoding="utf-8")
+    (job_dir / "pw.out").write_text("PWSCF : 1.0s CPU 10.0s WALL\n\n   JOB DONE.\n", encoding="utf-8")
     (job_dir / "timing.json").write_text(
         json.dumps({"job": job_name, "wall_time_s": dft_time}), encoding="utf-8"
     )

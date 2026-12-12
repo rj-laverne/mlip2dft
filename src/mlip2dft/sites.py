@@ -9,6 +9,7 @@ import numpy as np
 from ase import Atoms
 from ase.build import molecule
 from ase.data import chemical_symbols
+from ase.geometry import find_mic
 
 ORIENTATION_ANGLES: dict[str, float] = {
     "default": 0.0,
@@ -25,6 +26,29 @@ class CandidateSite:
     atoms: Atoms
     grid_uv: tuple[float, float]
     orientation: str = "default"
+
+
+def validate_slab_orientation(host: Atoms, tol: float = 1e-3) -> None:
+    """Ensure the host cell is 3D with its surface normal oriented along +z."""
+    cell = np.asarray(host.get_cell().array, dtype=float)
+    vol = abs(float(np.linalg.det(cell)))
+    if vol < 1e-8:
+        raise ValueError(
+            "Host structure has a zero-volume unit cell; a 3D periodic slab cell "
+            "with its surface normal along +z is required."
+        )
+
+    if abs(cell[0, 2]) > tol or abs(cell[1, 2]) > tol:
+        raise ValueError(
+            "Host lattice vectors a and b must lie in the xy-plane (z-component ~ 0) "
+            "for +z surface placement."
+        )
+
+    if cell[2, 2] <= tol or float(np.linalg.norm(cell[2, :2])) > tol:
+        raise ValueError(
+            "Host lattice vector c must be orthogonal to the xy-plane and point along +z "
+            "(standard ASE slab convention)."
+        )
 
 
 def build_adsorbate(species: str) -> Atoms:
@@ -72,10 +96,11 @@ def check_grid_commensurability(
     def _is_invariant_shift(shift_frac: np.ndarray) -> bool:
         for el in unique_elems:
             f_el = scaled[symbols == el]
+            n_el = len(f_el)
             df = (f_el + shift_frac)[:, None, :] - f_el[None, :, :]
-            df -= np.round(df)
-            dcart = df @ cell
-            dists = np.linalg.norm(dcart, axis=-1)
+            dcart_raw = (df @ cell.array).reshape(-1, 3)
+            _, dists_flat = find_mic(dcart_raw, cell, pbc=host.pbc)
+            dists = dists_flat.reshape(n_el, n_el)
             if float(np.max(np.min(dists, axis=1))) > tol:
                 return False
         return True
@@ -110,6 +135,8 @@ def generate_surface_sites(
     if grid < 1:
         raise ValueError("grid must be >= 1.")
 
+    validate_slab_orientation(host)
+
     ads_template = build_adsorbate(adsorbate)
     if len(ads_template) == 1:
         orient_list = ["default"]
@@ -141,7 +168,6 @@ def generate_surface_sites(
                 combined = host.copy()
                 combined += ads
 
-                # Reject unphysical overlaps using periodic minimum-image distances
                 too_close = False
                 for ads_idx in range(n_host, len(combined)):
                     dists = combined.get_distances(ads_idx, range(n_host), mic=True)

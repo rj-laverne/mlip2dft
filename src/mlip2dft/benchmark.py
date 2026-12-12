@@ -1,4 +1,4 @@
-"""Benchmark MLIP predictions against completed Quantum ESPRESSO DFT runs."""
+"""Benchmark CHGNet predictions against completed Quantum ESPRESSO DFT runs."""
 
 from __future__ import annotations
 
@@ -10,11 +10,28 @@ from typing import Any
 
 import numpy as np
 from ase import Atoms
+from ase.geometry import find_mic
 from ase.io import read
 
 _QE_WALL_RE = re.compile(
     r"PWSCF\s*:\s*.*?CPU\s+(?:(\d+)h)?\s*(?:(\d+)m)?\s*([\d.]+)s\s+WALL"
 )
+
+
+def is_qe_completed(pw_out: Path) -> bool:
+    """Return True if Quantum ESPRESSO printed its standard 'JOB DONE.' footer."""
+    text = pw_out.read_text(encoding="utf-8", errors="ignore")
+    return "JOB DONE." in text
+
+
+def _detect_qe_mode(pw_out: Path, n_frames: int) -> str:
+    """Classify a QE output as ionic relaxation ('relax') or single-point ('scf')."""
+    if n_frames > 1:
+        return "relax"
+    text = pw_out.read_text(encoding="utf-8", errors="ignore")
+    if "BFGS Geometry Optimization" in text or "Begin final coordinates" in text:
+        return "relax"
+    return "scf"
 
 
 def parse_qe_wall_time(job_dir: Path, pw_out: Path) -> float | None:
@@ -39,15 +56,33 @@ def parse_qe_wall_time(job_dir: Path, pw_out: Path) -> float | None:
 
 
 def periodic_rmsd(atoms_a: Atoms, atoms_b: Atoms) -> float:
-    """Compute minimum-image RMSD (Angstrom) after removing global translation."""
+    """Compute true minimum-image RMSD (Angstrom) using ASE find_mic after removing translation."""
     if len(atoms_a) != len(atoms_b):
         raise ValueError("Atom count mismatch between MLIP and DFT structures.")
+    if len(atoms_a) == 0:
+        return 0.0
 
-    dfrac = atoms_b.get_scaled_positions() - atoms_a.get_scaled_positions()
-    dfrac -= np.round(dfrac)
-    dcart = dfrac @ atoms_a.get_cell().array
-    dcart -= np.mean(dcart, axis=0)
+    dcart_raw = atoms_b.get_positions() - atoms_a.get_positions()
+    pbc = atoms_a.pbc if np.any(atoms_a.pbc) else (abs(atoms_a.get_volume()) > 1e-8)
+    if np.any(pbc):
+        dcart, _ = find_mic(dcart_raw, atoms_a.get_cell(), pbc=pbc)
+    else:
+        dcart = dcart_raw
+    dcart = dcart - np.mean(dcart, axis=0)
     return float(np.sqrt(np.mean(np.sum(dcart**2, axis=1))))
+
+
+def _load_device_label(mlip_path: Path) -> str:
+    meta_file = mlip_path / "run_metadata.json"
+    if meta_file.is_file():
+        try:
+            meta = json.loads(meta_file.read_text(encoding="utf-8"))
+            label = str(meta.get("device_label", "")).strip()
+            if label:
+                return label
+        except Exception:
+            pass
+    return "CHGNet (CUDA GPU)"
 
 
 def _generate_plot(
@@ -57,7 +92,7 @@ def _generate_plot(
     summary: dict[str, Any],
     out_png: Path,
 ) -> bool:
-    """Generate a 3-panel MLIP vs. DFT benchmark figure (300 DPI)."""
+    """Generate a 3-panel CHGNet vs. DFT benchmark figure (300 DPI)."""
     try:
         import matplotlib
 
@@ -73,7 +108,7 @@ def _generate_plot(
     labels = [r["site_id"] for r in rows]
     x = np.arange(len(labels))
     width = 0.36
-    ax.bar(x - width / 2, [r["mlip_rel_ev"] for r in rows], width, label="MLIP", color="#2b6cb0")
+    ax.bar(x - width / 2, [r["mlip_rel_ev"] for r in rows], width, label="CHGNet", color="#2b6cb0")
     ax.bar(x + width / 2, [r["dft_rel_ev"] for r in rows], width, label="DFT (QE)", color="#dd6b20")
     ax.set_xticks(x)
     ax.set_xticklabels(labels, rotation=20, ha="right")
@@ -103,7 +138,7 @@ def _generate_plot(
             bbox={"boxstyle": "round,pad=0.3", "facecolor": "white", "alpha": 0.85},
         )
     ax.set_xlabel(r"DFT Force Component (eV/Å)")
-    ax.set_ylabel(r"MLIP Force Component (eV/Å)")
+    ax.set_ylabel(r"CHGNet Force Component (eV/Å)")
     ax.set_title("Force Parity on MLIP Geometries")
     ax.grid(linestyle="--", alpha=0.35)
 
@@ -111,8 +146,9 @@ def _generate_plot(
     ax = axes[2]
     mlip_times = [r["mlip_wall_time_s"] for r in rows]
     dft_times = [r["dft_wall_time_s"] for r in rows]
+    mlip_label = summary.get("mlip_device_label", "CHGNet (CUDA GPU)")
     if all(t is not None and t > 0 for t in dft_times):
-        ax.bar(x - width / 2, mlip_times, width, label="MLIP (GPU)", color="#2b6cb0")
+        ax.bar(x - width / 2, mlip_times, width, label=mlip_label, color="#2b6cb0")
         ax.bar(x + width / 2, dft_times, width, label="DFT (QE)", color="#dd6b20")
         ax.set_yscale("log")
         ax.set_xticks(x)
@@ -138,32 +174,52 @@ def _write_markdown_report(
     summary: dict[str, Any],
     out_md: Path,
 ) -> None:
+    dft_mode = summary.get("dft_mode", "scf")
+    if dft_mode == "scf":
+        mode_desc = "Single-point SCF (fixed MLIP geometries; energies & forces evaluated at identical coordinates)"
+    elif dft_mode == "relax":
+        mode_desc = "Ionic relaxation (forces compared on initial MLIP geometry; energy & RMSD on final DFT-relaxed geometry)"
+    else:
+        mode_desc = "Mixed (single-point SCF and ionic relaxation jobs)"
+
+    mean_rmsd = summary.get("mean_rmsd_a")
+    rmsd_line = (
+        f"{mean_rmsd:.4f} Å"
+        if mean_rmsd is not None
+        else "N/A (single-point SCF; atomic positions fixed)"
+    )
+
     lines = [
         "# MLIP vs. DFT Benchmark Summary",
         "",
         f"- **Sites benchmarked:** {summary['n_sites']}",
+        f"- **DFT calculation mode:** {mode_desc}",
+        f"- **MLIP backend:** {summary.get('mlip_device_label', 'CHGNet (CUDA GPU)')}",
         f"- **Ground-state site match:** {'Yes' if summary['ground_state_match'] else 'No'} "
         f"(MLIP: `{summary['mlip_best_site']}`, DFT: `{summary['dft_best_site']}`)",
         f"- **Exact full rank-order match:** {'Yes' if summary['rank_order_exact_match'] else 'No'}",
-        f"- **Relative energy ($\Delta E$) MAE:** {summary['delta_e_mae_mev']:.2f} meV "
+        f"- **Relative energy ($\\Delta E$) MAE:** {summary['delta_e_mae_mev']:.2f} meV "
         f"({summary['delta_e_mae_ev']:.4f} eV)",
-        f"- **Force MAE / RMSE:** {summary['force_mae_ev_a']:.4f} / {summary['force_rmse_ev_a']:.4f} eV/Å",
-        f"- **Mean structural RMSD:** {summary['mean_rmsd_a']:.4f} Å",
+        f"- **Force MAE / RMSE (on MLIP geometries):** {summary['force_mae_ev_a']:.4f} / {summary['force_rmse_ev_a']:.4f} eV/Å",
+        f"- **Mean structural RMSD:** {rmsd_line}",
     ]
     if summary.get("speedup_per_site") is not None:
-        lines.append(f"- **Per-site wall-clock speedup:** {summary['speedup_per_site']:.1f}x")
+        lines.append(
+            f"- **Per-site wall-clock speedup (local hardware):** {summary['speedup_per_site']:.1f}x"
+        )
     lines.extend(
         [
             "",
-            "| Site | MLIP ΔE (eV) | DFT ΔE (eV) | Error (meV) | Force MAE (eV/Å) | RMSD (Å) | MLIP (s) | DFT (s) |",
-            "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+            "| Site | Mode | MLIP ΔE (eV) | DFT ΔE (eV) | Error (meV) | Force MAE (eV/Å) | RMSD (Å) | MLIP (s) | DFT (s) |",
+            "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
         ]
     )
     for r in rows:
         dft_t = f"{r['dft_wall_time_s']:.1f}" if r["dft_wall_time_s"] is not None else "N/A"
+        rmsd_s = f"{r['rmsd_a']:.4f}" if r["rmsd_a"] is not None else "N/A (SCF)"
         lines.append(
-            f"| `{r['site_id']}` | {r['mlip_rel_ev']:.4f} | {r['dft_rel_ev']:.4f} | "
-            f"{r['rel_err_mev']:+.1f} | {r['force_mae_ev_a']:.4f} | {r['rmsd_a']:.4f} | "
+            f"| `{r['site_id']}` | `{r['dft_mode']}` | {r['mlip_rel_ev']:.4f} | {r['dft_rel_ev']:.4f} | "
+            f"{r['rel_err_mev']:+.1f} | {r['force_mae_ev_a']:.4f} | {rmsd_s} | "
             f"{r['mlip_wall_time_s']:.2f} | {dft_t} |"
         )
     out_md.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -173,6 +229,8 @@ def run_benchmark_analysis(
     mlip_dir: str | Path,
     dft_dir: str | Path,
     output_dir: str | Path,
+    *,
+    require_job_done: bool = True,
 ) -> dict[str, Any]:
     """Compare MLIP screening results against finished QE pw.out calculations."""
     mlip_path = Path(mlip_dir)
@@ -184,6 +242,8 @@ def run_benchmark_analysis(
     struct_dir = mlip_path / "structures"
     if not unique_csv.is_file():
         raise FileNotFoundError(f"Missing {unique_csv}.")
+
+    device_label = _load_device_label(mlip_path)
 
     with unique_csv.open("r", encoding="utf-8") as fh:
         unique_rows = list(csv.DictReader(fh))
@@ -202,6 +262,11 @@ def run_benchmark_analysis(
         if not pw_out.is_file():
             continue
 
+        if require_job_done and not is_qe_completed(pw_out):
+            raise ValueError(
+                f"Incomplete Quantum ESPRESSO output (missing 'JOB DONE.'): {pw_out}"
+            )
+
         extxyz = struct_dir / f"{job_name}.extxyz"
         if not extxyz.is_file():
             raise FileNotFoundError(f"Missing MLIP structure file: {extxyz}")
@@ -213,6 +278,7 @@ def run_benchmark_analysis(
         if not dft_frames:
             raise ValueError(f"No converged DFT frames parsed from {pw_out}")
 
+        dft_mode = _detect_qe_mode(pw_out, len(dft_frames))
         first_frame = dft_frames[0]
         final_frame = dft_frames[-1]
 
@@ -228,13 +294,16 @@ def run_benchmark_analysis(
         all_mlip_forces.append(mlip_forces.ravel())
         all_dft_forces.append(dft_forces.ravel())
 
-        rmsd = periodic_rmsd(mlip_atoms, final_frame)
+        rmsd: float | None = (
+            periodic_rmsd(mlip_atoms, final_frame) if dft_mode == "relax" else None
+        )
         dft_wall = parse_qe_wall_time(job_dir, pw_out)
 
         matched.append(
             {
                 "mlip_rank": rank,
                 "site_id": site_id,
+                "dft_mode": dft_mode,
                 "mlip_energy_ev": mlip_energy,
                 "dft_energy_ev": dft_energy,
                 "force_mae_ev_a": f_mae,
@@ -266,6 +335,12 @@ def run_benchmark_analysis(
     pooled_dft_f = np.concatenate(all_dft_forces)
     pooled_diff = pooled_mlip_f - pooled_dft_f
 
+    modes = {r["dft_mode"] for r in matched}
+    overall_mode = next(iter(modes)) if len(modes) == 1 else "mixed"
+
+    relax_rmsds = [r["rmsd_a"] for r in matched if r["rmsd_a"] is not None]
+    mean_rmsd = round(float(np.mean(relax_rmsds)), 5) if relax_rmsds else None
+
     delta_e_mae_ev = float(np.mean([abs(r["rel_err_ev"]) for r in matched]))
     valid_dft_times = [r["dft_wall_time_s"] for r in matched if r["dft_wall_time_s"] is not None]
     speedup = None
@@ -277,6 +352,8 @@ def run_benchmark_analysis(
 
     summary: dict[str, Any] = {
         "n_sites": len(matched),
+        "dft_mode": overall_mode,
+        "mlip_device_label": device_label,
         "mlip_best_site": mlip_order[0],
         "dft_best_site": dft_order[0],
         "ground_state_match": mlip_order[0] == dft_order[0],
@@ -285,14 +362,14 @@ def run_benchmark_analysis(
         "delta_e_mae_mev": round(1000.0 * delta_e_mae_ev, 3),
         "force_mae_ev_a": round(float(np.mean(np.abs(pooled_diff))), 5),
         "force_rmse_ev_a": round(float(np.sqrt(np.mean(pooled_diff**2))), 5),
-        "mean_rmsd_a": round(float(np.mean([r["rmsd_a"] for r in matched])), 5),
+        "mean_rmsd_a": mean_rmsd,
         "speedup_per_site": speedup,
     }
 
-    # Save per-site CSV
     csv_fields = [
         "mlip_rank",
         "site_id",
+        "dft_mode",
         "mlip_energy_ev",
         "dft_energy_ev",
         "mlip_rel_ev",
@@ -308,7 +385,8 @@ def run_benchmark_analysis(
         writer = csv.DictWriter(fh, fieldnames=csv_fields)
         writer.writeheader()
         for r in matched:
-            writer.writerow({k: r[k] for k in csv_fields})
+            row_out = {k: ("" if r[k] is None else r[k]) for k in csv_fields}
+            writer.writerow(row_out)
 
     (out_path / "benchmark_summary.json").write_text(
         json.dumps(summary, indent=2) + "\n", encoding="utf-8"

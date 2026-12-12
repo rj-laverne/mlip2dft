@@ -1,14 +1,20 @@
-"""MLIP calculator wrappers and ASE geometry relaxation utilities."""
+"""CHGNet (CUDA GPU) calculator wrapper and ASE geometry relaxation utilities."""
 
 from __future__ import annotations
 
+import platform
+import sys
 import time
 from dataclasses import dataclass
+from importlib import metadata
+from typing import Any
 
 import numpy as np
 from ase import Atoms
 from ase.constraints import FixAtoms
 from ase.optimize import BFGS
+
+from mlip2dft import __version__
 
 
 @dataclass
@@ -22,35 +28,118 @@ class RelaxationResult:
     atoms: Atoms
 
 
-def load_calculator(model: str, device: str = "auto"):
-    """Load an ASE-compatible calculator for the requested backend."""
-    model_key = model.lower()
+def resolve_chgnet_device(device: str = "cuda") -> str:
+    """Validate and resolve a CUDA GPU device string for CHGNet."""
+    dev = device.strip().lower()
+    if dev == "auto":
+        dev = "cuda"
+
+    if dev != "cuda" and not dev.startswith("cuda:"):
+        raise ValueError(
+            f"CHGNet in mlip2dft requires a CUDA GPU (got device='{device}'). "
+            "Use --device cuda or --device cuda:<index>."
+        )
+
+    try:
+        import torch
+    except ImportError as exc:
+        raise ImportError(
+            "PyTorch with CUDA support is required to run CHGNet."
+        ) from exc
+
+    if not torch.cuda.is_available():
+        raise RuntimeError(
+            "CUDA GPU is required for CHGNet in mlip2dft, "
+            "but torch.cuda.is_available() returned False."
+        )
+
+    if dev.startswith("cuda:"):
+        try:
+            idx = int(dev.split(":", 1)[1])
+        except ValueError as exc:
+            raise ValueError(f"Invalid CUDA device specification: '{device}'.") from exc
+        count = int(torch.cuda.device_count())
+        if idx < 0 or idx >= count:
+            raise RuntimeError(
+                f"Requested CUDA device '{device}', but only {count} CUDA GPU(s) are visible."
+            )
+
+    return dev
+
+
+def load_calculator(model: str = "chgnet", device: str = "cuda"):
+    """Load an ASE-compatible calculator for CHGNet (CUDA GPU) or EMT (offline tests)."""
+    model_key = model.strip().lower()
 
     if model_key == "chgnet":
+        resolved_device = resolve_chgnet_device(device)
         try:
             from chgnet.model.dynamics import CHGNetCalculator
         except ImportError as exc:
             raise ImportError(
-                "CHGNet is not installed. Install with: pip install chgnet"
+                "CHGNet is not installed. Install with: pip install -e '.[chgnet]'"
             ) from exc
-        use_device = None if device == "auto" else device
-        return CHGNetCalculator(use_device=use_device)
-
-    if model_key == "mace":
-        try:
-            from mace.calculators import mace_mp
-        except ImportError as exc:
-            raise ImportError(
-                "mace-torch is not installed. Install with: pip install mace-torch"
-            ) from exc
-        mace_device = "cuda" if device == "auto" else device
-        return mace_mp(model="medium", device=mace_device, default_dtype="float32")
+        return CHGNetCalculator(use_device=resolved_device)
 
     if model_key == "emt":
         from ase.calculators.emt import EMT
+
         return EMT()
 
-    raise ValueError(f"Unsupported model backend: '{model}'.")
+    raise ValueError(
+        f"Unsupported model backend: '{model}'. "
+        "Supported backends: 'chgnet' (CUDA GPU) and 'emt' (offline testing only)."
+    )
+
+
+def _pkg_version(name: str) -> str | None:
+    try:
+        return metadata.version(name)
+    except metadata.PackageNotFoundError:
+        return None
+
+
+def collect_runtime_metadata(
+    model: str,
+    device: str,
+    parameters: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Collect software and hardware provenance for a screening run."""
+    model_key = model.strip().lower()
+    gpu_name: str | None = None
+    resolved_device = device.strip().lower()
+
+    if model_key == "chgnet":
+        resolved_device = "cuda" if resolved_device == "auto" else resolved_device
+        try:
+            import torch
+
+            if torch.cuda.is_available():
+                idx = int(resolved_device.split(":", 1)[1]) if ":" in resolved_device else 0
+                gpu_name = str(torch.cuda.get_device_name(idx))
+        except Exception:
+            gpu_name = None
+        device_label = "CHGNet (CUDA GPU)"
+    elif model_key == "emt":
+        resolved_device = "cpu"
+        device_label = "EMT (CPU test)"
+    else:
+        device_label = f"{model} ({resolved_device})"
+
+    return {
+        "mlip2dft_version": __version__,
+        "model": model_key,
+        "device": resolved_device,
+        "device_label": device_label,
+        "gpu_name": gpu_name,
+        "python_version": sys.version.split()[0],
+        "platform": platform.platform(),
+        "ase_version": _pkg_version("ase"),
+        "numpy_version": _pkg_version("numpy"),
+        "chgnet_version": _pkg_version("chgnet") if model_key == "chgnet" else None,
+        "torch_version": _pkg_version("torch") if model_key == "chgnet" else None,
+        "parameters": parameters or {},
+    }
 
 
 def relax_candidate(
@@ -77,7 +166,6 @@ def relax_candidate(
     forces = work.get_forces()
     max_force = float(np.max(np.linalg.norm(forces, axis=1)))
 
-    # Store final energy/forces cleanly on a calculator-free copy for extxyz export
     out_atoms = work.copy()
     out_atoms.info["site_id"] = site_id
     out_atoms.info["mlip_energy_ev"] = energy

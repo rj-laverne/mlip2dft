@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 from pathlib import Path
 from typing import Sequence
 
@@ -12,7 +13,7 @@ from ase.io import read, write
 from mlip2dft import __version__
 from mlip2dft.benchmark import run_benchmark_analysis
 from mlip2dft.dft import export_qe_inputs
-from mlip2dft.mlip import load_calculator, relax_candidate
+from mlip2dft.mlip import collect_runtime_metadata, load_calculator, relax_candidate
 from mlip2dft.sites import (
     check_grid_commensurability,
     deduplicate_relaxed,
@@ -24,7 +25,7 @@ from mlip2dft.validation import check_relaxed_geometry
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="mlip2dft",
-        description="Screen candidate atomic sites with MLIPs and export top hits to DFT.",
+        description="Screen candidate adsorption sites with CHGNet (CUDA GPU) and validate top hits with Quantum ESPRESSO.",
     )
     parser.add_argument(
         "--version",
@@ -36,12 +37,21 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_screen = subparsers.add_parser(
         "screen",
-        help="Generate candidate sites, relax with an MLIP, and deduplicate.",
+        help="Generate candidate sites, relax with CHGNet (CUDA GPU), and deduplicate.",
     )
-    p_screen.add_argument("--structure", required=True, help="Host structure file (CIF, POSCAR, XYZ).")
+    p_screen.add_argument("--structure", required=True, help="Host structure file (CIF, POSCAR, XYZ; +z surface normal).")
     p_screen.add_argument("--adsorbate", required=True, help="Adsorbate species (e.g., Li, CO).")
-    p_screen.add_argument("--model", default="chgnet", choices=["chgnet", "mace", "emt"], help="MLIP backend.")
-    p_screen.add_argument("--device", default="auto", help="Compute device (auto, cuda, cpu).")
+    p_screen.add_argument(
+        "--model",
+        default="chgnet",
+        choices=["chgnet", "emt"],
+        help="Calculator backend: 'chgnet' (CUDA GPU) or 'emt' (offline testing only).",
+    )
+    p_screen.add_argument(
+        "--device",
+        default="cuda",
+        help="CUDA GPU device for CHGNet (e.g., 'cuda' or 'cuda:0').",
+    )
     p_screen.add_argument("--grid", type=int, default=3, help="NxN fractional surface grid (default: 3).")
     p_screen.add_argument("--height", type=float, default=2.0, help="Initial adsorbate height in Angstrom.")
     p_screen.add_argument(
@@ -61,7 +71,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_export = subparsers.add_parser(
         "export-dft",
-        help="Export top-N unique MLIP candidates to ready-to-run DFT input decks.",
+        help="Export top-N converged, physically valid unique candidates to Quantum ESPRESSO.",
     )
     p_export.add_argument("--results", required=True, help="Directory from `mlip2dft screen`.")
     p_export.add_argument("--engine", default="qe", choices=["qe"], help="Target DFT code.")
@@ -72,11 +82,21 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Also export candidates flagged by post-relaxation sanity checks.",
     )
+    p_export.add_argument(
+        "--include-unconverged",
+        action="store_true",
+        help="Also export candidates that did not reach fmax convergence (not recommended).",
+    )
+    p_export.add_argument(
+        "--strict-upf",
+        action="store_true",
+        help="Fail if pseudo_dir does not exist locally on this machine.",
+    )
     p_export.add_argument("--output", default="results/dft_inputs", help="Output directory.")
 
     p_bench = subparsers.add_parser(
         "benchmark",
-        help="Compare MLIP predictions against completed DFT calculations.",
+        help="Compare CHGNet predictions against completed Quantum ESPRESSO outputs.",
     )
     p_bench.add_argument("--mlip-dir", required=True, help="Directory with MLIP screening results.")
     p_bench.add_argument("--dft-dir", required=True, help="Directory with finished DFT outputs.")
@@ -143,7 +163,6 @@ def run_screen(args: argparse.Namespace) -> int:
     struct_dir = out_dir / "structures"
     struct_dir.mkdir(parents=True, exist_ok=True)
 
-    # Clear stale structure files from previous runs in the same output directory
     for stale in struct_dir.glob("rank_*.extxyz"):
         stale.unlink()
 
@@ -217,7 +236,7 @@ def run_screen(args: argparse.Namespace) -> int:
         dist_tol=args.dist_tol,
     )
     unique_rows = [r for r in ranked if r["is_unique"]]
-    valid_unique = [r for r in unique_rows if r["sanity_valid"]]
+    valid_unique = [r for r in unique_rows if r["sanity_valid"] and r["converged"]]
 
     _write_csv(out_dir / "candidates_all.csv", ranked)
     _write_csv(out_dir / "candidates_unique.csv", unique_rows)
@@ -226,11 +245,31 @@ def run_screen(args: argparse.Namespace) -> int:
         out_file = struct_dir / f"rank_{rank:02d}_{row['site_id']}.extxyz"
         write(out_file, row["atoms"], format="extxyz")
 
+    meta = collect_runtime_metadata(
+        model=args.model,
+        device=args.device,
+        parameters={
+            "structure": Path(args.structure).name,
+            "adsorbate": args.adsorbate,
+            "grid": args.grid,
+            "height": args.height,
+            "orientations": orientations,
+            "fmax": args.fmax,
+            "max_steps": args.max_steps,
+            "fix_host": args.fix_host,
+            "energy_tol": args.energy_tol,
+            "dist_tol": args.dist_tol,
+        },
+    )
+    (out_dir / "run_metadata.json").write_text(
+        json.dumps(meta, indent=2) + "\n", encoding="utf-8"
+    )
+
     print(
-        f"[mlip2dft] Done: {len(unique_rows)} unique sites ({len(valid_unique)} valid) "
+        f"[mlip2dft] Done: {len(unique_rows)} unique sites ({len(valid_unique)} converged & valid) "
         f"out of {len(ranked)} relaxed."
     )
-    print(f"[mlip2dft] Saved CSVs and structures to: {out_dir}")
+    print(f"[mlip2dft] Saved CSVs, metadata, and structures to: {out_dir}")
     return 0
 
 
@@ -244,6 +283,8 @@ def run_export_dft(args: argparse.Namespace) -> int:
         output_dir=args.output,
         top_n=args.top_n,
         include_invalid=args.include_invalid,
+        include_unconverged=args.include_unconverged,
+        strict_upf=args.strict_upf,
     )
     print(f"[mlip2dft] Exported {len(written)} Quantum ESPRESSO input deck(s) to: {args.output}")
     for path in written:
@@ -258,11 +299,14 @@ def run_benchmark(args: argparse.Namespace) -> int:
         dft_dir=args.dft_dir,
         output_dir=args.output,
     )
-    print(f"[mlip2dft] Benchmarked {summary['n_sites']} sites against DFT:")
+    print(f"[mlip2dft] Benchmarked {summary['n_sites']} sites against DFT ({summary['dft_mode']}):")
     print(f"  Ground-state match : {summary['ground_state_match']} (MLIP={summary['mlip_best_site']}, DFT={summary['dft_best_site']})")
     print(f"  Delta-E MAE        : {summary['delta_e_mae_mev']:.2f} meV")
     print(f"  Force MAE / RMSE   : {summary['force_mae_ev_a']:.4f} / {summary['force_rmse_ev_a']:.4f} eV/A")
-    print(f"  Mean RMSD          : {summary['mean_rmsd_a']:.4f} A")
+    if summary.get("mean_rmsd_a") is not None:
+        print(f"  Mean RMSD          : {summary['mean_rmsd_a']:.4f} A")
+    else:
+        print("  Mean RMSD          : N/A (single-point SCF; atomic positions fixed)")
     if summary.get("speedup_per_site") is not None:
         print(f"  Speedup (per site) : {summary['speedup_per_site']:.1f}x")
     print(f"[mlip2dft] Saved report to: {args.output}")

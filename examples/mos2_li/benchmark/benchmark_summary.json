@@ -1,5 +1,7 @@
 {
   "n_sites": 3,
+  "dft_mode": "scf",
+  "mlip_device_label": "CHGNet (CUDA GPU)",
   "mlip_best_site": "site_004",
   "dft_best_site": "site_004",
   "ground_state_match": true,
@@ -8,6 +10,6 @@
   "delta_e_mae_mev": 30.087,
   "force_mae_ev_a": 0.05231,
   "force_rmse_ev_a": 0.07404,
-  "mean_rmsd_a": 0.0,
+  "mean_rmsd_a": null,
   "speedup_per_site": 519.54
 }
