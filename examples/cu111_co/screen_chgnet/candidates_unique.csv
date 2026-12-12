@@ -1,8 +1,8 @@
 rank,site_id,orientation,energy_ev,rel_energy_ev,max_force_ev_a,steps,converged,wall_time_s,sanity_valid,sanity_status,min_ads_host_dist_a,max_bond_stretch_ratio,is_unique,duplicate_of
-1,site_039,tilted,-121.334366,0.000000,0.01966,75,True,1.592,True,ok,2.005,1.034,True,
-2,site_048,tilted,-121.323807,0.010559,0.01579,34,True,0.735,True,ok,2.013,1.033,True,
-3,site_004,upright,-121.209969,0.124397,0.02990,39,True,0.884,True,ok,1.931,1.029,True,
-4,site_003,tilted,-120.856079,0.478287,0.01141,16,True,0.435,True,ok,1.834,1.007,True,
+1,site_022,upright,-121.334366,0.000000,0.20527,91,True,2.137,True,ok,2.011,1.034,True,
+2,site_045,tilted,-121.323792,0.010574,0.20936,29,True,0.638,True,ok,2.017,1.033,True,
+3,site_042,tilted,-121.209831,0.124535,0.20605,45,True,0.960,True,ok,1.929,1.029,True,
+4,site_003,tilted,-120.856079,0.478287,0.17949,16,True,0.435,True,ok,1.834,1.007,True,
 5,site_002,flipped,-119.954941,1.379425,0.02958,14,True,0.310,False,desorbed,3.538,1.000,True,
 6,site_005,flipped,-119.950600,1.383766,0.00924,13,True,0.268,False,desorbed,3.641,1.000,True,
 7,site_017,flipped,-119.950546,1.383820,0.01584,12,True,0.274,False,desorbed,3.673,1.000,True,
