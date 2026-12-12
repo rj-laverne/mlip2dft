@@ -64,7 +64,7 @@ mlip2dft benchmark \
 
 | System | DFT Setup | Unique Sites (Valid / Filtered) | Rank-Order Match | Delta-E MAE (meV) | Force MAE / RMSE (eV/A) | Per-Site Speedup |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **2H-MoS2 (3x3) + Li** | PAW-PBE (`45/360 Ry`, `2x2x1`) | 3 / 0 | **100%** (3/3) | **30.07** | **0.0523 / 0.0740** | **523.6x** |
+| **2H-MoS2 (3x3) + Li** | PAW-PBE (`45/360 Ry`, `2x2x1`) | 3 / 0 | **100%** (3/3) | **30.09** | **0.0523 / 0.0740** | **519.5x** |
 | **Cu(111) (3x3x3) + CO** | USPP-PBE (`40/280 Ry`, `2x2x1`) | 4 / 4 (`desorbed`) | **100%** (4/4) | **70.13** (*9.00* top-3) | **0.0763 / 0.1420** | **207.1x** |
 
 ### 1. Monolayer 2H-MoS2 + Li

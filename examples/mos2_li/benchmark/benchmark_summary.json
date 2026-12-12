@@ -1,13 +1,13 @@
 {
-  "n_sites": 1,
-  "mlip_best_site": "site_003",
-  "dft_best_site": "site_003",
+  "n_sites": 3,
+  "mlip_best_site": "site_004",
+  "dft_best_site": "site_004",
   "ground_state_match": true,
   "rank_order_exact_match": true,
-  "delta_e_mae_ev": 0.0,
-  "delta_e_mae_mev": 0.0,
-  "force_mae_ev_a": 0.05962,
-  "force_rmse_ev_a": 0.0821,
-  "mean_rmsd_a": 0.00031,
-  "speedup_per_site": 720.98
+  "delta_e_mae_ev": 0.030087,
+  "delta_e_mae_mev": 30.087,
+  "force_mae_ev_a": 0.05231,
+  "force_rmse_ev_a": 0.07404,
+  "mean_rmsd_a": 0.0,
+  "speedup_per_site": 519.54
 }
