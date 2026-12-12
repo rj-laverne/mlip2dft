@@ -1,6 +1,10 @@
 # mlip2dft
 
 [![CI](https://github.com/rj-laverne/mlip2dft/actions/workflows/ci.yml/badge.svg)](https://github.com/rj-laverne/mlip2dft/actions/workflows/ci.yml)
+![Status](https://img.shields.io/badge/Development_status-Experimental_%2F_Active_development-amber)
+![License](https://img.shields.io/badge/License-MIT-blue)
+
+**Development status:** Experimental / Active development (`v0.2.1`). `mlip2dft` is an evolving research-software workflow under active testing and benchmark expansion; it should not yet be treated as a fully validated or production-ready package.
 
 A lightweight, reproducible, command-line workflow for **CHGNet-assisted adsorption screening (CUDA GPU)**, automated **Quantum ESPRESSO** validation, and quantitative assessment of MLIP transferability.
 
@@ -71,7 +75,10 @@ mlip2dft benchmark \
 
 The benchmarks below are **initial verification case studies** comparing CHGNet (v0.3.0 checkpoint on a local NVIDIA GTX 1660 Super GPU) against single-point Quantum ESPRESSO 7.5 SCF calculations on the exact CHGNet-relaxed geometries (`calculation = 'scf'`). Because atomic positions are fixed in single-point SCF, structural RMSD is reported as `N/A (SCF)`, while relative energies ($\Delta E$) and DFT forces directly evaluate CHGNet's ranking fidelity and proximity to the DFT minimum. Speedups reflect local single-workstation hardware (GPU vs. CPU `pw.x`) and are not general performance guarantees.
 
-| System | DFT Setup (Single-Point SCF) | Unique Sites (Valid / Filtered) | Rank-Order Match | Delta-E MAE (meV) | Force MAE / RMSE (eV/A) | Structural RMSD | Local Per-Site Speedup |
+
+- **Scope of Reported Agreement:** The reported 100% rank-order agreement (3/3 on 2H-MoS2 + Li and 4/4 on Cu(111) + CO) applies **only to these specific benchmark structures and settings**; it does not establish general ranking accuracy across arbitrary surfaces, adsorbates, or coverage regimes.
+
+| System | DFT Setup (Single-Point SCF) | Unique Sites (Valid / Filtered) | Rank-Order Match (This Case) | Delta-E MAE (meV) | Force MAE / RMSE (eV/A) | Structural RMSD | Local Per-Site Speedup |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | **2H-MoS2 (3x3) + Li** | PAW-PBE (`45/360 Ry`, `2x2x1`) | 3 / 0 | 3/3 (100%) | **30.09** | **0.0523 / 0.0740** | `N/A (SCF)` | **519.5x** |
 | **Cu(111) (3x3x3) + CO** | USPP-PBE (`40/280 Ry`, `2x2x1`) | 4 / 4 (`desorbed`) | 4/4 (100%) | **70.13** (*9.00* top-3) | **0.0607 / 0.1257** | `N/A (SCF)` | **196.2x** |
