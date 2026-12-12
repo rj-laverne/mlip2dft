@@ -82,3 +82,10 @@ All 25 unit and integration tests run offline in ~1 second using ASE EMT and moc
 ```bash
 pytest -v
 ```
+
+## Scientific Scope, Licensing & Attribution
+
+- **Scientific Disclaimer:** `mlip2dft` is a computational screening and benchmarking utility. Machine-learning interatomic potentials (such as CHGNet and MACE) are approximate surrogates trained on specific reference functionals (e.g., VASP PBE/PBE+U) and may exhibit systematic site-preference or dispersion biases. All screening results should be validated with converged first-principles calculations and/or experimental data before drawing physical conclusions.
+- **License & Warranty:** Released under the [MIT License](LICENSE) on an "AS IS" basis without warranty of any kind.
+- **Third-Party Compliance:** This repository does not bundle third-party binaries, model weights, or `.UPF` pseudopotentials. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for upstream licenses, non-endorsement disclosures, and required scientific citations.
+- **Citing:** Machine-readable citation metadata is provided in [CITATION.cff](CITATION.cff). When publishing results produced with `mlip2dft`, cite the underlying MLIP (CHGNet/MACE), ASE, Quantum ESPRESSO, and pseudopotential library alongside this package.

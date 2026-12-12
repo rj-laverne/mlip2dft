@@ -24,3 +24,8 @@ CRASH
 *.chk
 examples/**/qe_config.yaml
 examples/**/dft_qe/
+*.UPF
+*.upf
+*.pth
+*.pt
+*.ckpt
