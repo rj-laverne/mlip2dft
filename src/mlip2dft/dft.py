@@ -136,8 +136,9 @@ def export_qe_inputs(
     config_path: str | Path,
     output_dir: str | Path,
     top_n: int = 5,
+    include_invalid: bool = False,
 ) -> list[Path]:
-    """Export top-N unique MLIP structures to Quantum ESPRESSO input directories."""
+    """Export top-N valid unique MLIP structures to Quantum ESPRESSO input directories."""
     screen_path = Path(screen_dir)
     unique_csv = screen_path / "candidates_unique.csv"
     struct_dir = screen_path / "structures"
@@ -153,9 +154,24 @@ def export_qe_inputs(
     with unique_csv.open("r", encoding="utf-8") as fh:
         rows = list(csv.DictReader(fh))
 
-    selected = rows[:top_n]
-    if not selected:
+    if not rows:
         raise ValueError(f"No unique candidates found in {unique_csv}.")
+
+    if include_invalid:
+        eligible = rows
+    else:
+        eligible = [
+            r for r in rows
+            if r.get("sanity_valid", "True").strip().lower() != "false"
+        ]
+
+    if not eligible:
+        raise ValueError(
+            f"No physically valid unique candidates found in {unique_csv}. "
+            "Pass --include-invalid to export flagged structures anyway."
+        )
+
+    selected = eligible[:top_n]
 
     out_path = Path(output_dir)
     out_path.mkdir(parents=True, exist_ok=True)

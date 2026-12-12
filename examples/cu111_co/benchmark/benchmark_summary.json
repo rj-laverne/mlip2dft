@@ -1,0 +1,13 @@
+{
+  "n_sites": 1,
+  "mlip_best_site": "site_003",
+  "dft_best_site": "site_003",
+  "ground_state_match": true,
+  "rank_order_exact_match": true,
+  "delta_e_mae_ev": 0.0,
+  "delta_e_mae_mev": 0.0,
+  "force_mae_ev_a": 0.06022,
+  "force_rmse_ev_a": 0.11231,
+  "mean_rmsd_a": 2e-05,
+  "speedup_per_site": 406.56
+}
