@@ -26,5 +26,8 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[plot,dev]"
 
+      - name: Lint with ruff
+        run: ruff check src tests
+
       - name: Run offline test suite
         run: pytest -v

@@ -4,11 +4,11 @@
 ![Status](https://img.shields.io/badge/Development_status-Experimental_%2F_Active_development-amber)
 ![License](https://img.shields.io/badge/License-MIT-blue)
 
-**Development status:** Experimental / Active development (`v0.2.1`). `mlip2dft` is an evolving research-software workflow under active testing and benchmark expansion; it should not yet be treated as a fully validated or production-ready package.
+**Development status:** Experimental / Active development (`v0.3.0`). `mlip2dft` is an evolving research-software workflow under active testing and benchmark expansion; it should not yet be treated as a fully validated or production-ready package.
 
-A lightweight, reproducible, command-line workflow for **CHGNet-assisted adsorption screening (CUDA GPU)**, automated **Quantum ESPRESSO** validation, and quantitative assessment of MLIP transferability.
+A lightweight, reproducible, command-line workflow bridging foundation Machine Learning Interatomic Potentials (**CHGNet** on CUDA GPU, **MACE** on automatic CUDA/CPU, with optional **DFT-D3** dispersion) with automated **Quantum ESPRESSO** DFT validation, adsorption energy ($E_{\text{ads}}$) parity, and head-to-head model comparison.
 
-> **Scope:** `mlip2dft` targets **CHGNet running on a CUDA GPU** paired with **Quantum ESPRESSO (`pw.x`)**. ASE's `EMT` calculator is retained strictly for fast offline unit testing and CI without GPU hardware.
+> **Backends:** `chgnet` requires a CUDA GPU (`--device cuda`); `mace` selects CUDA automatically when available and falls back to CPU (`--device auto`); ASE `emt` is retained strictly for fast offline unit testing and CI without GPU hardware.
 
 ## Pipeline Overview
 
@@ -16,33 +16,34 @@ A lightweight, reproducible, command-line workflow for **CHGNet-assisted adsorpt
 Host Slab Structure (.cif / POSCAR, +z surface normal)
         |
         v
-[1] mlip2dft screen      --> Slab +z orientation check + fractional (u, v) grid
-        |                    Multi-orientation molecular sampling + overlap guard
-        |                    Supercell commensurability warning
-        |                    CHGNet (CUDA GPU) BFGS relaxation + run_metadata.json
-        |                    Post-relaxation sanity filter (desorption/clash/dissociation)
-        |                    Periodic distance-fingerprint deduplication
+[1] mlip2dft screen      --> Slab +z check + fractional (u, v) grid + orientations
+        |                    CHGNet (GPU) / MACE (auto GPU/CPU) + optional --dispersion d3
+        |                    Optional --calc-e-ads reference states + --resume checkpoints
+        |                    Post-relaxation sanity filter + periodic deduplication
         v
-[2] mlip2dft export-dft  --> Top-N converged & physically valid unique hits -> QE pw.in
-        |                    UPF mapping + local readability check + safe run_all.sh
+[2] mlip2dft export-dft  --> Top-N converged & physically valid hits -> QE pw.in decks
+        |                    Optional ref_host & Gamma-only ref_adsorbate decks
+        |                    Local UPF check + safe run_all.sh / SLURM submit.slurm
         v
-[3] mlip2dft benchmark   --> QE JOB DONE verification, Delta-E ranking, force parity
-                             on MLIP geometries, SCF vs. relax RMSD handling,
-                             hardware-local timing, Markdown report & 3-panel plot
+[3] mlip2dft benchmark   --> QE JOB DONE verification, Delta-E & E_ads parity,
+        |                    force parity, SCF vs. relax RMSD, 3-panel plot
+        v
+[4] mlip2dft compare     --> Side-by-side multi-MLIP comparison (e.g., CHGNet vs. MACE)
 ```
 
 ## Installation
 
 ```bash
-pip install -e .                   # Core package (ASE, NumPy, PyYAML)
-pip install -e ".[chgnet,plot]"    # CHGNet (CUDA GPU) + Matplotlib plotting
-pip install -e ".[plot,dev]"       # Offline test suite (pytest + Matplotlib)
+pip install -e .                        # Core package (ASE, NumPy, PyYAML)
+pip install -e ".[chgnet,plot]"         # CHGNet (CUDA GPU) + Matplotlib plotting
+pip install -e ".[mace,d3,plot]"        # MACE (auto GPU/CPU) + DFT-D3 + plotting
+pip install -e ".[plot,dev]"            # Offline test suite (pytest + ruff + Matplotlib)
 ```
 
 ## Quickstart
 
 ```bash
-# 1. Screen candidate sites on a CUDA GPU with CHGNet
+# 1. Screen candidate sites (with optional E_ads references, D3 dispersion, and resume)
 mlip2dft screen \
   --structure examples/cu111_co/host_cu111.cif \
   --adsorbate CO \
@@ -54,29 +55,45 @@ mlip2dft screen \
   --fmax 0.03 \
   --energy-tol 0.005 \
   --fix-host \
+  --calc-e-ads \
+  --resume \
   --output examples/cu111_co/screen_chgnet
 
-# 2. Export top-N converged, physically valid unique sites to Quantum ESPRESSO
+# 2. Export top-N converged, physically valid unique sites (+ local or SLURM runner)
 mlip2dft export-dft \
   --results examples/cu111_co/screen_chgnet \
   --engine qe \
   --top-n 5 \
   --config examples/cu111_co/qe_config.template.yaml \
+  --scheduler local \
   --output examples/cu111_co/dft_qe
 
-# 3. Run QE (locally or on HPC), then benchmark against CHGNet predictions
+# 3. Run QE (locally or via sbatch submit.slurm), then benchmark against DFT
 mlip2dft benchmark \
   --mlip-dir examples/cu111_co/screen_chgnet \
   --dft-dir examples/cu111_co/dft_qe \
   --output examples/cu111_co/benchmark
+
+# 4. Compare multiple MLIP benchmark runs side by side
+mlip2dft compare \
+  --benchmarks CHGNet=path/to/bench_chgnet MACE=path/to/bench_mace \
+  --output path/to/comparison
+```
+
+### Preparing a Lower-Symmetry Ionic-Relax Benchmark
+To test ionic `relax` RMSD, $E_{\text{ads}}$, and dispersion on a lower-symmetry defective surface (S-vacancy 2H-MoS2 + $\text{H}_2\text{O}$):
+
+```bash
+python examples/prepare_hard_benchmark.py --output examples/mos2_sv_h2o
 ```
 
 ## Initial Reference Benchmarks (CHGNet on CUDA GPU vs. Quantum ESPRESSO 7.5)
 
-The benchmarks below are **initial verification case studies** comparing CHGNet (v0.3.0 checkpoint on a local NVIDIA GTX 1660 Super GPU) against single-point Quantum ESPRESSO 7.5 SCF calculations on the exact CHGNet-relaxed geometries (`calculation = 'scf'`). Because atomic positions are fixed in single-point SCF, structural RMSD is reported as `N/A (SCF)`, while relative energies ($\Delta E$) and DFT forces directly evaluate CHGNet's ranking fidelity and proximity to the DFT minimum. Speedups reflect local single-workstation hardware (GPU vs. CPU `pw.x`) and are not general performance guarantees.
-
+The benchmarks below are **preliminary reference case studies** comparing CHGNet (v0.3.0 checkpoint on a local NVIDIA GTX 1660 Super GPU) against single-point Quantum ESPRESSO 7.5 SCF calculations on the exact CHGNet-relaxed geometries (`calculation = 'scf'`).
 
 - **Scope of Reported Agreement:** The reported 100% rank-order agreement (3/3 on 2H-MoS2 + Li and 4/4 on Cu(111) + CO) applies **only to these specific benchmark structures and settings**; it does not establish general ranking accuracy across arbitrary surfaces, adsorbates, or coverage regimes.
+- **SCF vs. Structural RMSD:** Because atomic positions are fixed in single-point SCF, structural RMSD is reported as `N/A (SCF)`, while relative energies ($\Delta E$) and DFT forces evaluate CHGNet's energy ordering and residual forces on the relaxed MLIP coordinates.
+- **Timing:** Speedups reflect local single-workstation hardware (GPU vs. CPU `pw.x`) and are not general performance guarantees.
 
 | System | DFT Setup (Single-Point SCF) | Unique Sites (Valid / Filtered) | Rank-Order Match (This Case) | Delta-E MAE (meV) | Force MAE / RMSE (eV/A) | Structural RMSD | Local Per-Site Speedup |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -91,23 +108,25 @@ Multi-orientation screening (`upright,flipped,tilted`, 48 candidates) resolved b
 
 ![Cu(111) + CO Benchmark](examples/cu111_co/benchmark/benchmark_plot.png)
 
-## Running Offline Tests
+## Running Offline Tests & Lint Checks
 
 The automated unit and integration test suite runs offline without GPU hardware using ASE EMT and mocked Quantum ESPRESSO outputs:
 
 ```bash
+ruff check src tests
 pytest -v
 ```
 
 ## Domain of Applicability & Limitations
 
-- **Bulk Training Domain:** CHGNet is trained primarily on bulk inorganic crystal trajectories (MPTrj, VASP PBE/PBE+U). Surface coordination, adsorbate-induced reconstruction, charge transfer, and weak van der Waals dispersion can lie outside its training distribution; always validate shortlisted candidates with converged DFT.
-- **Sample Size:** The two bundled examples (3 and 4 unique sites) demonstrate end-to-end workflow verification and are not a statistical guarantee of general adsorption accuracy across arbitrary chemistries.
-- **SCF vs. Ionic Relaxation:** Single-point SCF benchmarks verify energy ordering and residual DFT forces on CHGNet geometries without relaxing ionic coordinates (`RMSD = N/A (SCF)`). To measure geometric deviation, set `calculation: relax` in your Quantum ESPRESSO YAML configuration.
+- **Development Maturity:** `mlip2dft` is under active experimental development (`v0.3.0`); interfaces, defaults, and benchmark coverage continue to expand.
+- **Bulk Training Domain:** Foundation MLIPs such as CHGNet and MACE-MP are trained primarily on bulk inorganic crystal trajectories (MPTrj, VASP PBE/PBE+U). Surface coordination, adsorbate-induced reconstruction, charge transfer, and weak van der Waals dispersion can lie outside their training distribution; validate shortlisted candidates with converged DFT.
+- **Small Reference Sample:** The two bundled examples (3 and 4 unique sites) verify workflow execution on those specific systems and are not a statistical guarantee of general adsorption accuracy across arbitrary chemistries.
+- **SCF vs. Ionic Relaxation:** Single-point SCF benchmarks verify energy ordering and residual DFT forces on MLIP geometries without relaxing ionic coordinates (`RMSD = N/A (SCF)`). To measure geometric deviation, set `calculation: relax` in your Quantum ESPRESSO YAML configuration.
 - **Slab Convention:** Surface site generation expects 3D slab cells with lattice vectors **a** and **b** in the *xy*-plane and **c** orthogonal along +*z*.
 
 ## Licensing & Attribution
 
 - **License & Warranty:** Released under the [MIT License](LICENSE) on an "AS IS" basis without warranty of any kind.
 - **Third-Party Compliance:** This repository does not bundle third-party binaries, model weights, or `.UPF` pseudopotentials. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for upstream licenses, non-endorsement disclosures, and required scientific citations.
-- **Citing:** Machine-readable citation metadata is provided in [CITATION.cff](CITATION.cff). When publishing results produced with `mlip2dft`, cite CHGNet, ASE, Quantum ESPRESSO, and your pseudopotential library alongside this package.
+- **Citing:** Machine-readable citation metadata is provided in [CITATION.cff](CITATION.cff). When publishing results produced with `mlip2dft`, cite the underlying MLIP (CHGNet/MACE), ASE, Quantum ESPRESSO, and your pseudopotential library alongside this package.

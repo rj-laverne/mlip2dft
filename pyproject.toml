@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mlip2dft"
-version = "0.2.1"
-description = "CLI workflow bridging CHGNet (CUDA GPU) with automated Quantum ESPRESSO DFT validation and benchmarking"
+version = "0.3.0"
+description = "CLI workflow bridging foundation MLIPs (CHGNet, MACE) with automated Quantum ESPRESSO DFT validation and benchmarking"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -16,9 +16,18 @@ dependencies = [
 
 [project.optional-dependencies]
 chgnet = ["chgnet>=0.3"]
+mace = ["mace-torch>=0.3"]
+d3 = ["torch-dftd>=0.3"]
 plot = ["matplotlib>=3.7"]
-dev = ["pytest>=8.0"]
-all = ["chgnet>=0.3", "matplotlib>=3.7", "pytest>=8.0"]
+dev = ["pytest>=8.0", "ruff>=0.6"]
+all = [
+    "chgnet>=0.3",
+    "mace-torch>=0.3",
+    "torch-dftd>=0.3",
+    "matplotlib>=3.7",
+    "pytest>=8.0",
+    "ruff>=0.6",
+]
 
 [project.scripts]
 mlip2dft = "mlip2dft.cli:main"
@@ -31,6 +40,14 @@ testpaths = ["tests"]
 filterwarnings = [
     "ignore:Setting the shape on a NumPy array:DeprecationWarning:ase",
 ]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501"]
 
 [project.urls]
 Homepage = "https://github.com/rj-laverne/mlip2dft"

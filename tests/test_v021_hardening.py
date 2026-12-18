@@ -22,9 +22,9 @@ from mlip2dft.mlip import load_calculator, resolve_chgnet_device
 from mlip2dft.sites import generate_surface_sites, validate_slab_orientation
 
 
-def test_load_calculator_rejects_mace_and_cpu_chgnet():
+def test_load_calculator_rejects_unknown_backend_and_cpu_chgnet():
     with pytest.raises(ValueError, match="Unsupported model backend"):
-        load_calculator("mace", device="cuda")
+        load_calculator("unknown_mlip", device="cuda")
 
     with pytest.raises(ValueError, match="CUDA GPU"):
         resolve_chgnet_device("cpu")
@@ -129,8 +129,6 @@ def test_periodic_rmsd_hexagonal_minimum_image():
     atoms_b = Atoms("Cu2", scaled_positions=[[0.0, 0.0, 0.5], [0.98, 0.98, 0.5]], cell=cell, pbc=True)
 
     rmsd = periodic_rmsd(atoms_a, atoms_b)
-    # Fractional shift (-0.04, -0.04, 0) in 120-deg hex cell -> |dr| = 0.04 * a = 0.24 A
-    # With 2 atoms after subtracting mean displacement, RMSD = 0.5 * |dr| = 0.12 A
     assert np.isclose(rmsd, 0.12, atol=1e-4)
 
 

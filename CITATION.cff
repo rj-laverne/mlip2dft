@@ -1,14 +1,14 @@
 cff-version: 1.2.0
-title: "mlip2dft: CHGNet (CUDA GPU) to Quantum ESPRESSO Adsorption Screening and Benchmarking CLI"
-message: "If you use mlip2dft in academic work, please cite this software along with CHGNet, ASE, Quantum ESPRESSO, and the pseudopotential library."
+title: "mlip2dft: Foundation MLIP (CHGNet, MACE) to Quantum ESPRESSO Adsorption Screening and Benchmarking CLI"
+message: "If you use mlip2dft in academic work, please cite this software along with the underlying MLIP (CHGNet/MACE), ASE, Quantum ESPRESSO, and the pseudopotential library."
 type: software
 authors:
   - given-names: "Ryan John"
     family-names: "Laverne"
     email: "ryanlaverne123@gmail.com"
     orcid: "https://orcid.org/0009-0006-6012-2482"
-version: "0.2.1"
-date-released: "2026-12-12"
+version: "0.3.0"
+date-released: "2026-12-17"
 license: MIT
 repository-code: "https://github.com/rj-laverne/mlip2dft"
 url: "https://github.com/rj-laverne/mlip2dft"
@@ -18,4 +18,5 @@ keywords:
   - computational materials science
   - quantum espresso
   - chgnet
+  - mace
   - adsorption screening

@@ -45,8 +45,10 @@ def test_build_qe_input_data_relax_includes_ions_and_memory_flags() -> None:
 
 def test_export_qe_skips_invalid_candidates_by_default(tmp_path: Path) -> None:
     import csv
+
     from ase import Atoms
     from ase.io import write as ase_write
+
     from mlip2dft.dft import export_qe_inputs
 
     screen_dir = tmp_path / "screen"
