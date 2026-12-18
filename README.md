@@ -92,7 +92,7 @@ python examples/prepare_hard_benchmark.py --output examples/mos2_sv_h2o
 The benchmarks below are **preliminary reference case studies** comparing CHGNet (v0.3.0 checkpoint on a local NVIDIA GTX 1660 Super GPU) against single-point Quantum ESPRESSO 7.5 SCF calculations on the exact CHGNet-relaxed geometries (`calculation = 'scf'`).
 
 - **Scope of Reported Agreement:** The reported 100% rank-order agreement (3/3 on 2H-MoS2 + Li and 4/4 on Cu(111) + CO) applies **only to these specific benchmark structures and settings**; it does not establish general ranking accuracy across arbitrary surfaces, adsorbates, or coverage regimes.
-- **SCF vs. Structural RMSD:** Because atomic positions are fixed in single-point SCF, structural RMSD is reported as `N/A (SCF)`, while relative energies ($\Delta E$) and DFT forces evaluate CHGNet's energy ordering and residual forces on the relaxed MLIP coordinates.
+- **SCF vs. Structural RMSD:** Because atomic positions are fixed in single-point SCF, structural RMSD is reported as `N/A (SCF)`, while relative energies (ΔE) and DFT forces evaluate CHGNet's energy ordering and residual forces on the relaxed MLIP coordinates.
 - **Timing:** Speedups reflect local single-workstation hardware (GPU vs. CPU `pw.x`) and are not general performance guarantees.
 
 | System | DFT Setup (Single-Point SCF) | Unique Sites (Valid / Filtered) | Rank-Order Match (This Case) | Delta-E MAE (meV) | Force MAE / RMSE (eV/A) | Structural RMSD | Local Per-Site Speedup |
@@ -137,7 +137,7 @@ Fixed-geometry single-point comparison on the existing plain-PBE Quantum ESPRESS
 
 ![Cross-Model Benchmark](docs/assets/cross_model_benchmark.png)
 
-| System (QE: plain PBE, no D3) | Model | GS Match | $\Delta E$ MAE (meV) | Force MAE (eV/Å) | Force RMSE (eV/Å) |
+| System (QE: plain PBE, no D3) | Model | GS Match | ΔE MAE (meV) | Force MAE (eV/Å) | Force RMSE (eV/Å) |
 | :--- | :--- | :---: | :---: | :---: | :---: |
 | **`MoS2_Li`** (3 sites) | **CHGNet (bare)** | **Yes** | **30.09** | 0.0523 | **0.0740** |
 | **`MoS2_Li`** (3 sites) | MACE-MP-0 (bare) | No | 99.40 | **0.0473** | 0.0751 |
