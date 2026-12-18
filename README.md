@@ -130,3 +130,21 @@ pytest -v
 - **License & Warranty:** Released under the [MIT License](LICENSE) on an "AS IS" basis without warranty of any kind.
 - **Third-Party Compliance:** This repository does not bundle third-party binaries, model weights, or `.UPF` pseudopotentials. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for upstream licenses, non-endorsement disclosures, and required scientific citations.
 - **Citing:** Machine-readable citation metadata is provided in [CITATION.cff](CITATION.cff). When publishing results produced with `mlip2dft`, cite the underlying MLIP (CHGNet/MACE), ASE, Quantum ESPRESSO, and your pseudopotential library alongside this package.
+
+## Cross-Model Single-Point Benchmark (v0.3.0)
+
+Fixed-geometry single-point comparison on the existing plain-PBE Quantum ESPRESSO `pw.out` structures (`MoS2_Li` and `Cu111_CO`):
+
+![Cross-Model Benchmark](docs/assets/cross_model_benchmark.png)
+
+| System (QE: plain PBE, no D3) | Model | GS Match | $\Delta E$ MAE (meV) | Force MAE (eV/Å) | Force RMSE (eV/Å) |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| **`MoS2_Li`** (3 sites) | **CHGNet (bare)** | **Yes** | **30.09** | 0.0523 | **0.0740** |
+| **`MoS2_Li`** (3 sites) | MACE-MP-0 (bare) | No | 99.40 | **0.0473** | 0.0751 |
+| **`MoS2_Li`** (3 sites) | MACE-MP-0 + D3(BJ)\* | No | 116.25 | 0.0477 | 0.0767 |
+| **`Cu111_CO`** (4 sites) | **CHGNet (bare)** | **Yes** | 70.13 | **0.0607** | 0.1257 |
+| **`Cu111_CO`** (4 sites) | MACE-MP-0 (bare) | No† | **35.97** | 0.0615 | 0.1136 |
+| **`Cu111_CO`** (4 sites) | MACE-MP-0 + D3(BJ)\* | No† | 42.71 | **0.0607** | **0.1121** |
+
+*\*Dispersion-mismatch ablation: D3(BJ) applied on the MLIP side against plain-PBE QE (no `vdw_corr`), illustrating why functional/dispersion parity matters.*  
+*†`rank_01_site_022` and `rank_02_site_045` are degenerate to `1.0 meV` in QE (`0.0000` vs. `0.0010 eV`); MACE-MP-0 flips them by `17.4 meV`.*
