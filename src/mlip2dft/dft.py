@@ -99,6 +99,8 @@ def build_qe_input_data(cfg: dict[str, Any], prefix: str) -> dict[str, dict[str,
         system["nspin"] = int(cfg["nspin"])
     if "vdw_corr" in cfg and cfg["vdw_corr"]:
         system["vdw_corr"] = str(cfg["vdw_corr"])
+    if "dftd3_version" in cfg and cfg["dftd3_version"] is not None:
+        system["dftd3_version"] = int(cfg["dftd3_version"])
 
     electrons: dict[str, Any] = {
         "conv_thr": float(cfg.get("conv_thr", 1.0e-6)),
